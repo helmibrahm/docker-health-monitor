@@ -1,0 +1,4 @@
+{"Id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Name": "/frontend", "State": "running", "Health": "unhealthy", "Check": "CMD", "Restarts": 3}
+{"Id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "Name": "/worker", "State": "exited", "Health": "unhealthy", "Check": "CMD-SHELL", "Restarts": 1}
+{"Id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "Name": "/scratch", "State": "running", "Health": null, "Check": "NONE", "Restarts": 0}
+{"Id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "Name": "/pending", "State": "running", "Health": "starting", "Check": "CMD", "Restarts": 0}
