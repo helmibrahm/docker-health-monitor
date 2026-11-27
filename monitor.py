@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -85,28 +86,47 @@ def inventory(timeout):
             batch = ids[offset:offset + BATCH_SIZE]
             output = docker(base, ['container', 'inspect', '--format', PROJECTION, *batch], env, timeout)
             try:
-                group = [normalize(json.loads(line)) for line in output.splitlines()]
+                group = parse_rows(output)
             except (ValueError, RecursionError):
                 raise MonitorError('Docker returned malformed inspection data') from None
             if sorted(row['id'] for row in group) != sorted(batch):
                 raise MonitorError('Docker inventory changed during inspection; retry')
             rows.extend(group)
-    return sorted(rows, key=lambda row: (row['name'], row['id']))
+    return rows
+
+
+def parse_rows(text):
+    return [normalize(json.loads(line)) for line in text.splitlines()]
+
+
+def replay_fixture(path):
+    try:
+        rows = parse_rows(path.read_text(encoding='utf-8'))
+        if len({row['id'] for row in rows}) != len(rows):
+            raise ValueError
+    except OSError:
+        raise MonitorError('could not read fixture') from None
+    except (ValueError, RecursionError):
+        raise MonitorError('malformed fixture; expected projected JSON Lines with unique IDs') from None
+    return rows
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--format', choices=('text', 'json'), default='text')
+    parser.add_argument('--fixture', type=Path, metavar='PATH',
+                        help='replay a synthetic inspection JSONL file without calling Docker')
     parser.add_argument('--timeout', type=int, metavar='SECONDS', default=5,
                         help='per Docker command, 1–60 seconds (default: 5)')
     args = parser.parse_args(argv)
     if not 1 <= args.timeout <= 60:
         parser.error('--timeout must be between 1 and 60 seconds')
     try:
-        rows = inventory(args.timeout)
+        rows = replay_fixture(args.fixture) if args.fixture is not None else inventory(args.timeout)
     except (MonitorError, OSError) as exc:
         print(f'docker-health-monitor: {exc if isinstance(exc, MonitorError) else "local setup failed"}', file=sys.stderr)
         return 2
+    rows.sort(key=lambda row: (row['name'], row['id']))
     unhealthy = sum(row['health'] == 'unhealthy' for row in rows)
     unknown = any(row['health'] == 'unknown' for row in rows)
     if args.format == 'json':

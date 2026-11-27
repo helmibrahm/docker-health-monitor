@@ -11,3 +11,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -B -m unittest discover -s tests -v
+      - name: Replay an unhealthy fixture without Docker
+        run: |
+          status=0
+          python3 -B monitor.py --fixture examples/inspect.jsonl --format json || status=$?
+          test "$status" -eq 1

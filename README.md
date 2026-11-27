@@ -14,24 +14,38 @@ A one-shot, read-only inventory for operators who need to distinguish an unhealt
 ```mermaid
 flowchart LR
     A[CLI options] --> B[List all IDs on local engine]
+    A --> G[Read synthetic JSON Lines fixture]
     B --> C[Inspect allowlisted fields in batches]
     C --> D[Classify health and check completeness]
+    G --> D
     D --> E[Text or JSON and exit code]
     B --> F[Safe diagnostic on failure]
     C --> F
+    G --> F
 ```
 
 ## Installation and usage
 
-Use Python 3.12+ and the Docker CLI on `PATH`. No pip packages are needed. Run from the checkout with an account already authorized for the local daemon. On Windows, use the Docker Engine named pipe; on Linux/macOS the tool expects `/var/run/docker.sock`. It discards Docker environment overrides, uses an empty temporary CLI configuration, and never resolves a Docker context. Rootless or custom sockets and remote engines are not supported. Do not grant access to a Docker socket just to run this tool; Docker access itself can be privileged.
+Download or check out this repository and run `monitor.py` from its root with Python 3.12+. No pip install is needed. For live inventory, put the Docker CLI on `PATH` and use an account that already has access to the local engine. The monitor uses the default Windows named pipe (`docker_engine`) or Unix socket (`/var/run/docker.sock`), ignores Docker environment overrides, and uses an empty temporary CLI configuration. Docker access itself can be privileged; do not grant access solely for this tool.
 
 ```sh
 python monitor.py
 python monitor.py --format json --timeout 3
+```
+
+`--timeout` applies per Docker command (default: 5 seconds; allowed: 1–60).
+
+### Try it without Docker
+
+```sh
+python monitor.py --fixture examples/inspect.jsonl
+python monitor.py --fixture examples/inspect.jsonl --format json
 python -B -m unittest discover -s tests -v
 ```
 
-The second command is a configuration example for JSON with a three-second timeout per Docker command (default five, allowed 1–60). The [synthetic inspection fixture](examples/inspect.jsonl) shows a running unhealthy container, a stopped container with stale health, a disabled probe, and a starting probe. Tests substitute the Docker CLI boundary and do not contact a daemon.
+Both replay commands exit `1` because the [synthetic fixture](examples/inspect.jsonl) includes one running unhealthy container. It also includes a stopped container with stale health, a disabled probe, and a starting probe. A fixture is UTF-8 JSON Lines in the linked sample's projected format, not raw `docker inspect` output. Replay does not start the Docker CLI, and the tests mock the Docker subprocess for the live path.
+
+## Exit codes and output
 
 | Exit | Meaning |
 | --- | --- |
@@ -39,6 +53,12 @@ The second command is a configuration example for JSON with a three-second timeo
 | `1` | Inventory complete; at least one running container is `unhealthy`. |
 | `2` | Input, Docker, permissions, timeout, or data error. Unknown health on a configured running container emits a report and a diagnostic; command/data failures emit no report. |
 
-JSON contains `schema_version`, `unhealthy_count`, and `containers`, with full IDs. Text uses shortened IDs. Restart count is Docker's per-container counter, not a historical incident count. Treat names and IDs as operational metadata before sharing output. Inventory is a point-in-time observation; a container removed between list and inspect requires a retry. Future work could add machine-readable diagnostics or a separate warning policy for restart counts.
+JSON contains `schema_version`, `unhealthy_count`, and `containers`, with full IDs. Text uses shortened IDs. Treat names and IDs as operational metadata before sharing output.
 
-GitHub Actions runs the daemon-free suite. Python's standard library is the only runtime dependency; the checkout action is MIT-licensed and pinned by full commit. The Docker CLI is an external prerequisite and is neither bundled nor installed by the project. [MIT license](LICENSE).
+## Known limitations
+
+- Only the default local endpoint is supported. Remote contexts, rootless or custom sockets, and Docker Desktop setups without the default endpoint are out of scope.
+- The inventory is not atomic. Containers created after listing can be missed; removal between listing and inspection can require a retry.
+- Restart counts are Docker's per-container counters, not incident history. There is no polling, alerting, or remediation.
+
+GitHub Actions is configured to run the daemon-free suite and a fixture CLI smoke test. Python's standard library is the only runtime dependency; the checkout action is MIT-licensed and pinned by full commit. The Docker CLI is neither bundled nor installed by the project. [MIT license](LICENSE).

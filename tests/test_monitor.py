@@ -3,12 +3,14 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
 import monitor
 
-FIXTURE = (Path(__file__).resolve().parents[1] / 'examples/inspect.jsonl').read_text(encoding='utf-8')
+FIXTURE_PATH = Path(__file__).resolve().parents[1] / 'examples/inspect.jsonl'
+FIXTURE = FIXTURE_PATH.read_text(encoding='utf-8')
 IDS = [json.loads(line)['Id'] for line in FIXTURE.splitlines()]
 
 
@@ -40,6 +42,34 @@ class MonitorTests(unittest.TestCase):
         self.assertIn('inspect', calls[1].args[0])
         self.assertEqual(calls[1].args[0][-4:], IDS)
         self.assertEqual(calls[0].kwargs['timeout'], 5)
+
+    def test_fixture_replays_without_launching_docker(self):
+        code, out, err, calls = self.call([], '--fixture', str(FIXTURE_PATH), '--format', 'json')
+        self.assertEqual((code, err, calls), (1, '', []))
+        report = json.loads(out)
+        self.assertEqual(report['unhealthy_count'], 1)
+        self.assertEqual([row['name'] for row in report['containers']],
+                         ['frontend', 'pending', 'scratch', 'worker'])
+
+    def test_invalid_fixture_never_prints_partial_or_raw_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            fixture = Path(folder) / 'offline.jsonl'
+            first = FIXTURE.splitlines()[0].encode()
+            for payload in (first + b'\nsynthetic-private\n', first + b'\n' + first, b'\xff'):
+                with self.subTest(payload=payload):
+                    fixture.write_bytes(payload)
+                    code, out, err, calls = self.call([], '--fixture', str(fixture))
+                    self.assertEqual((code, out, calls), (2, '', []))
+                    self.assertIn('malformed fixture', err)
+                    self.assertNotIn('synthetic-private', err)
+
+    def test_missing_fixture_is_a_safe_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            missing = Path(folder) / 'synthetic-private.jsonl'
+            code, out, err, calls = self.call([], '--fixture', str(missing))
+        self.assertEqual((code, out, calls), (2, '', []))
+        self.assertIn('could not read fixture', err)
+        self.assertNotIn('synthetic-private', err)
 
     def test_empty_inventory_text_is_success_and_no_inspect(self):
         code, out, err, calls = self.call([result()])
