@@ -45,6 +45,16 @@ python -B -m unittest discover -s tests -v
 
 Both replay commands exit `1` because the [synthetic fixture](examples/inspect.jsonl) includes one running unhealthy container. It also includes a stopped container with stale health, a disabled probe, and a starting probe. A fixture is UTF-8 JSON Lines in the linked sample's projected format, not raw `docker inspect` output. Replay does not start the Docker CLI, and the tests mock the Docker subprocess for the live path.
 
+### Export an offline dashboard snapshot
+
+```sh
+python dashboard_snapshot.py --fixture examples/inspect.jsonl > snapshot.json
+```
+
+The exporter reuses the monitor’s health classification and writes a separate versioned JSON document with `source: "synthetic_fixture"`, the total container count, counts for all six health categories (including zeros), and rows sorted by name. Rows include names, states, health and restart counts, but omit container IDs. Use synthetic fixtures only; names still appear in the output. No Docker daemon, HTTP server, or additional dependencies are required.
+
+The exporter exits `0` for a valid snapshot even if the fixture contains unhealthy or unknown results; check `health_counts` for those states. Input errors exit `2` without emitting a snapshot. The `monitor.py` command and its exit codes are unchanged.
+
 ## Exit codes and output
 
 | Exit | Meaning |
