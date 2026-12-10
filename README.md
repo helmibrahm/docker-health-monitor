@@ -45,6 +45,8 @@ python -B -m unittest discover -s tests -v
 
 Both replay commands exit `1` because the [synthetic fixture](examples/inspect.jsonl) includes one running unhealthy container. It also includes a stopped container with stale health, a disabled probe, and a starting probe. A fixture is UTF-8 JSON Lines in the linked sample's projected format, not raw `docker inspect` output. Replay does not start the Docker CLI, and the tests mock the Docker subprocess for the live path.
 
+Both tools read fixtures one line at a time. The limits are **8 KiB per line** and **4 MiB per fixture**, inclusive and counted in bytes, including LF or CRLF endings. Empty files and a final line without a newline are allowed. The total byte budget bounds how many records can be held for sorting. Oversized or malformed fixtures, including duplicate container IDs, exit `2` with a generic diagnostic and no partial output.
+
 ### Export an offline dashboard snapshot
 
 ```sh

@@ -58,6 +58,25 @@ class DashboardSnapshotTests(unittest.TestCase):
         self.assertEqual(snapshot['containers'], [])
         self.assertEqual(list(snapshot['health_counts'].values()), [0] * 6)
 
+    def test_oversize_line_fails_closed_in_both_json_exporters(self):
+        first, second, *_ = (ROOT / 'examples' / 'inspect.jsonl').read_bytes().splitlines()
+        second = second.ljust(8 * 1024, b' ') + b'\n'
+        commands = (
+            ('monitor.py', ['--format', 'json'], 'docker-health-monitor'),
+            ('dashboard_snapshot.py', [], 'dashboard-snapshot'),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory) / 'private-marker.jsonl'
+            fixture.write_bytes(first + b'\n' + second)
+            for script, options, label in commands:
+                with self.subTest(script=script):
+                    result = subprocess.run(
+                        [sys.executable, '-B', str(ROOT / script), '--fixture', str(fixture), *options],
+                        capture_output=True, text=True, encoding='utf-8', timeout=10,
+                    )
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (2, '', f'{label}: fixture exceeds size limits\n'))
+
     def test_fixture_argument_is_required(self):
         result = subprocess.run(
             [sys.executable, '-B', str(ROOT / 'dashboard_snapshot.py')],
