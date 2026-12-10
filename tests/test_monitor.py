@@ -51,6 +51,36 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual([row['name'] for row in report['containers']],
                          ['frontend', 'pending', 'scratch', 'worker'])
 
+    def test_fixture_line_limit_counts_utf8_bytes_and_line_endings(self):
+        row = json.loads(FIXTURE.splitlines()[0])
+        row['Health'] = 'sant\u00e9'
+        raw = json.dumps(row, ensure_ascii=False).encode('utf-8')
+        with tempfile.TemporaryDirectory() as folder:
+            fixture = Path(folder) / 'offline.jsonl'
+            for ending in (b'\n', b'\r\n', b''):
+                with self.subTest(ending=ending), patch.object(
+                    monitor, 'MAX_FIXTURE_LINE_BYTES', len(raw + ending),
+                ):
+                    fixture.write_bytes(raw + ending)
+                    self.assertEqual(monitor.replay_fixture(fixture), [monitor.normalize(row)])
+                    fixture.write_bytes(raw + b' ' + ending)
+                    with self.assertRaisesRegex(monitor.MonitorError, '^fixture exceeds size limits$'):
+                        monitor.replay_fixture(fixture)
+
+    def test_fixture_total_limit_fails_closed_one_byte_over(self):
+        first, second, *_ = FIXTURE.splitlines()
+        exact = (first + '\r\n' + second).encode('utf-8')
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+            monitor, 'MAX_FIXTURE_BYTES', len(exact),
+        ):
+            fixture = Path(folder) / 'offline.jsonl'
+            fixture.write_bytes(exact)
+            self.assertEqual([row['id'] for row in monitor.replay_fixture(fixture)], IDS[:2])
+            fixture.write_bytes(exact + b' ')
+            code, out, err, calls = self.call([], '--fixture', str(fixture), '--format', 'json')
+            self.assertEqual((code, out, err, calls),
+                             (2, '', 'docker-health-monitor: fixture exceeds size limits\n', []))
+
     def test_invalid_fixture_never_prints_partial_or_raw_data(self):
         with tempfile.TemporaryDirectory() as folder:
             fixture = Path(folder) / 'offline.jsonl'

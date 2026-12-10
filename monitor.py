@@ -21,6 +21,8 @@ NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]*')
 STATES = {'created', 'running', 'paused', 'restarting', 'removing', 'exited', 'dead'}
 FIELDS = {'Id', 'Name', 'State', 'Health', 'Check', 'Restarts'}
 BATCH_SIZE = 50
+MAX_FIXTURE_LINE_BYTES = 8 * 1024
+MAX_FIXTURE_BYTES = 4 * 1024 * 1024
 
 
 class MonitorError(Exception):
@@ -100,10 +102,25 @@ def parse_rows(text):
 
 
 def replay_fixture(path):
+    rows = []
+    ids = set()
+    remaining = MAX_FIXTURE_BYTES
     try:
-        rows = parse_rows(path.read_text(encoding='utf-8'))
-        if len({row['id'] for row in rows}) != len(rows):
-            raise ValueError
+        with path.open('rb') as fixture:
+            while True:
+                limit = min(MAX_FIXTURE_LINE_BYTES, remaining)
+                # One extra byte distinguishes an exact fit from an oversized input.
+                line = fixture.readline(limit + 1)
+                if not line:
+                    break
+                if len(line) > limit:
+                    raise MonitorError('fixture exceeds size limits')
+                remaining -= len(line)
+                row = normalize(json.loads(line.decode('utf-8')))
+                if row['id'] in ids:
+                    raise ValueError
+                ids.add(row['id'])
+                rows.append(row)
     except OSError:
         raise MonitorError('could not read fixture') from None
     except (ValueError, RecursionError):
